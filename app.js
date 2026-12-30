@@ -164,8 +164,8 @@ async function tick(single = false) {
     if (result.output.length) serial(result.output);
     const end = performance.now();
     if (!single && !cpu[50]) {
-      const factor = Math.max(.4, Math.min(1.5, 12 / Math.max(.1,end-start)));
-      batch = Math.max(256,Math.min(65536,Math.round(batch * (.5 + factor*.5))));
+      const factor = Math.max(.5, Math.min(1.5, 160 / Math.max(.1, end - start)));
+      batch = Math.max(16384, Math.min(65536, Math.round(batch * (.5 + factor * .5))));
     }
     if (cpu[51]) {
       if (cpu[51] === 0x7777) { await boot(true); return; }
@@ -182,7 +182,7 @@ async function tick(single = false) {
 async function boot(fromKernel) {
   clearTimeout(timer);
   cold = fromKernel; ready = false; paused = false; loggedIn = !cold;
-  phase = 'loading'; tail = ''; decoder = new TextDecoder(); batch = 2048;
+  phase = 'loading'; tail = ''; decoder = new TextDecoder(); batch = 32768;
   updateControls();
   $('loading').hidden = false;
   $('loading').querySelector('.loader').hidden = false;

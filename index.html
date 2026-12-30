@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>RVLab — WebGPU RISC-V 模拟器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ff904e' d='M20 1 39 11 20 21 1 11ZM1 16l19 10 19-10v6L20 32 1 22Zm0 11 19 10 19-10v4L20 41 1 31Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top"><div class="frame bar">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+        <path fill="#ffae6b" d="M20 1 39 11 20 21 1 11Z"/><path fill="#ff8945" d="m1 16 19 10 19-10v6L20 32 1 22Z"/><path fill="#e65c2a" d="m1 26 19 10 19-10v4L20 40 1 30Z"/>
+        <path fill="#17191d" d="m13 11 7-3.7 7 3.7-7 3.7Z"/>
+      </svg>
+      RVLab
+    </div>
+    <span class="brand-caption">RISC-V 模拟器</span>
+    <div class="engine"><i data-icon="gpu"></i>WebGPU<span id="adapter"></span></div>
+    <button id="help" class="plain" title="使用指南"><i data-icon="book"></i><span>使用指南</span></button>
+  </div></header>
+  <main class="frame">
+    <section class="machine-head" aria-label="虚拟机控制">
+      <div class="identity">
+        <div class="title-line"><h1>Linux 6.1.14</h1><span id="status" role="status">准备中</span></div>
+        <div class="specs">RV32IMA <b></b> 16 MiB RAM <b></b> NOMMU</div>
+      </div>
+      <div class="controls">
+        <button id="toggle" disabled class="primary"><i data-icon="pause"></i><span>暂停</span></button>
+        <button id="step" disabled title="暂停后执行一个 CPU 步骤"><i data-icon="step"></i>单步</button>
+        <div class="restart-box">
+          <button id="restart" disabled aria-expanded="false" aria-controls="choices"><i data-icon="restart"></i>重启<i data-icon="down"></i></button>
+          <div id="choices" hidden>
+            <button data-boot="fast"><i data-icon="bolt"></i><span>快速启动<small>从已登录的 Shell 快照恢复</small></span></button>
+            <button data-boot="cold"><i data-icon="power"></i><span>内核冷启动<small>从第一条指令开始运行 Linux</small></span></button>
+            <p>重启会清空虚拟机内的改动。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="panel console" id="console">
+        <div class="panel-head">
+          <h2><i data-icon="terminal"></i>串口终端</h2>
+          <span class="tag">ttyS0</span>
+          <div class="actions">
+            <span id="geometry"></span>
+            <button class="icon" id="copy" title="复制选区或终端内容" aria-label="复制终端"><i data-icon="copy"></i></button>
+            <button class="icon" id="clear" title="清屏" aria-label="清屏"><i data-icon="clear"></i></button>
+            <button class="icon" id="expand" title="展开终端" aria-label="展开终端"><i data-icon="expand"></i></button>
+          </div>
+        </div>
+        <div class="screen">
+          <div id="terminal"></div>
+          <div id="loading" role="status"><div class="loader"></div><span>正在初始化 WebGPU…</span></div>
+        </div>
+        <div class="commands" id="commands" aria-label="发送快捷命令">
+          <span><i data-icon="bolt"></i>快捷命令</span>
+          <button disabled>uname -a</button><button disabled>cat /proc/cpuinfo</button><button disabled>free</button><button disabled>ls -la /</button><button disabled>ps</button>
+        </div>
+      </section>
+      <aside>
+        <section class="panel metrics">
+          <div class="panel-head"><h2><i data-icon="activity"></i>运行监控</h2><span id="duration" title="当前会话运行时长">00:00:00</span></div>
+          <div class="meter">
+            <div class="rate"><span id="rate">0.00</span><span title="每秒百万条已完成的指令">MIPS</span></div>
+            <span class="speed-label">指令速率</span>
+            <svg viewBox="0 0 320 68" preserveAspectRatio="none" role="img" aria-label="最近 30 秒指令速率（MIPS）">
+              <defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff8c4a" stop-opacity=".29"/><stop offset="1" stop-color="#ff8c4a" stop-opacity=".015"/></linearGradient></defs>
+              <path class="grid-lines" d="M0 5H320 M0 34H320 M0 63H320"/>
+              <path id="area" fill="url(#fill)"/><path id="trace" fill="none" stroke="#ff9454" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+              <circle id="tip" cx="318" cy="63" r="3" fill="#ff9d63"/>
+            </svg>
+            <div class="ticks"><span>−30 s</span><span>−15 s</span><span>现在</span></div>
+          </div>
+          <dl>
+            <div title="包含快照保存前执行的指令"><dt>已执行指令</dt><dd id="count">0</dd></div>
+            <div><dt>程序计数器 <code>PC</code></dt><dd id="pc">—</dd></div>
+            <div><dt>特权模式</dt><dd id="priv">—</dd></div>
+          </dl>
+        </section>
+        <section class="panel registers">
+          <div class="panel-head">
+            <h2><i data-icon="chip"></i>通用寄存器</h2>
+            <div class="pager"><button class="icon" id="prev" aria-label="上一页寄存器" title="上一页"><i data-icon="left"></i></button><span id="page">1 / 2</span><button class="icon" id="next" aria-label="下一页寄存器" title="下一页"><i data-icon="right"></i></button></div>
+          </div>
+          <div id="regs"></div>
+        </section>
+      </aside>
+    </div>
+    <footer><span><i data-icon="bolt" id="boot-icon"></i><span id="boot-source">正在加载虚拟机</span></span><span><i data-icon="keyboard"></i>点击终端输入命令，<kbd>Ctrl</kbd> + <kbd>C</kbd> 中断</span></footer>
+  </main>
+  <dialog id="guide">
+    <div class="panel-head"><h2><i data-icon="book"></i>使用指南</h2><button class="icon" id="close" aria-label="关闭"><i data-icon="close"></i></button></div>
+    <article>
+      <h3>在浏览器里运行 Linux</h3>
+      <p>计算着色器在 WebGPU 上执行 RISC-V 指令。虚拟机有一个 RV32IMA 核心、16 MiB 物理内存和一条串口，没有 MMU 或网络设备。</p>
+      <h3>启动与输入</h3>
+      <p>默认恢复一次完整引导后的 GPU 内存快照，进入 Buildroot 的 root Shell。快照中的 <code>rvinfo</code> 函数显示这次启动的系统信息。看到 <code>#</code> 后可以输入命令，或点击下方快捷命令立即执行。</p>
+      <p>想观察完整的 Linux 引导过程？选择「重启 → 内核冷启动」。内核解压和登录时可能有一段时间没有输出，页面会自动发送用户名 <code>root</code>。重启或刷新会丢失本次会话的改动。</p>
+      <h3>观察处理器</h3>
+      <p>暂停后可以单步执行，查看 PC 和寄存器的变化。寄存器为十六进制，悬停可查看编号和十进制值。速率按实际完成的指令计算，空闲等待时会下降。</p>
+      <p>终端支持方向键、Tab 补全、粘贴与 <code>Ctrl+C</code>。复制按钮优先复制选区；展开后按 <code>Esc</code> 返回。</p>
+      <div class="credits">参考项目 <a href="https://github.com/Vogtinator/risky-v" target="_blank" rel="noopener">RISKY-V</a> · <a href="https://github.com/MichaelMoroz/ShaderEmu" target="_blank" rel="noopener">ShaderEmu</a><br>系统镜像 <a href="https://github.com/cnlohr/mini-rv32ima-images" target="_blank" rel="noopener">mini-rv32ima-images</a> · 终端 <a href="https://xtermjs.org" target="_blank" rel="noopener">xterm.js</a></div>
+    </article>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="vendor/xterm.js"></script>
+  <script src="machine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<base href="../">
+<title>RVLab · Generate shell.gz</title>
+<button id="build">Boot Linux and generate shell.gz</button>
+<pre id="serial"></pre>
+<script src="machine.js"></script>
+<script>
+'use strict';
+// Cache the immutable system identification from this boot. BusyBox prints it
+// in the guest; no host-side terminal replay is needed on snapshot restore.
+function setup(host, kernel, arch, isa, mmu) { return [
+  'rvinfo() {',
+  `printf '\\n'`,
+  `printf '            .--.           \\033[1;38;5;215mroot\\033[0m@\\033[1;38;5;215m${host}\\033[0m\\n'`,
+  `printf '           |o_o |          ------------------\\n'`,
+  `printf '           |\\033[38;5;221m:_/\\033[0m |          \\033[38;5;215mOS\\033[0m       Buildroot\\n'`,
+  `printf '          //   \\\\ \\\\         \\033[38;5;215mKernel\\033[0m   Linux ${kernel}\\n'`,
+  `printf '         (|     | )        \\033[38;5;215mArch\\033[0m     ${arch}\\n'`,
+  `printf '        /\\033[38;5;221m\\\\_\\033[0m   \\033[38;5;221m_/\\033[0m\\\\          \\033[38;5;215mISA\\033[0m      ${isa}\\n'`,
+  `printf '        \\033[38;5;221m\\\\___)=(___/\\033[0m        \\033[38;5;215mMMU\\033[0m      ${mmu}\\n'`,
+  `printf '                           \\033[38;5;215mMemory\\033[0m   ${RAM_BYTES/1048576} MiB\\n'`,
+  `printf '\\n                           \\033[41m   \\033[43m   \\033[42m   \\033[46m   \\033[44m   \\033[45m   \\033[47m   \\033[0m\\n\\n'`,
+  '}',
+  `PS1='\\[\\033[1;32m\\]root@buildroot\\[\\033[0m\\]:\\[\\033[1;34m\\]\\w\\[\\033[0m\\]# '`,
+]; }
+async function generate() {
+  const m = await RV32Machine.create();
+  await m.boot();
+  const decoder = new TextDecoder();
+  const serial = document.querySelector('#serial');
+  let transcript = '', cpu;
+  async function untilIdle(marker) {
+    transcript = '';
+    const deadline = performance.now() + 300000;
+    do {
+      const step = await m.step(12000);
+      cpu = step.cpu;
+      if (step.output.length) {
+        const text = decoder.decode(step.output, {stream:true});
+        serial.append(text);
+        transcript += text;
+      }
+      if (cpu[51] || performance.now() > deadline) throw new Error(`Stopped waiting for ${marker}`);
+    } while (!cpu[50] || m.pending.length || !transcript.endsWith(marker));
+  }
+  await untilIdle('login: ');
+  m.send('root\r');
+  await untilIdle('# ');
+  m.send('uname -nrm; cat /proc/cpuinfo\r');
+  await untilIdle('# ');
+  const [,host,kernel,arch] = transcript.match(/\n([\w.-]+) ([\d.]+) (riscv\d+)\r/);
+  const isa = transcript.match(/isa\s*:\s*(\w+)/)[1];
+  const mmu = transcript.match(/mmu\s*:\s*(\w+)/)[1];
+  for (const command of setup(host, kernel, arch, isa, mmu)) {
+    m.send(command+'\r');
+    await untilIdle(command === '}' || command.startsWith('PS1=') ? '# ' : '> ');
+  }
+  const state = await m.snapshot(cpu);
+  m.send('rvinfo\r');
+  await untilIdle('# ');
+  if (!transcript.includes('Linux 6.1.14') || !transcript.includes('rv32ima')) throw new Error('Guest check failed');
+  const link = document.createElement('a');
+  link.download = 'shell.gz';
+  link.href = URL.createObjectURL(state);
+  link.click();
+  m.device.destroy();
+}
+document.querySelector('#build').onclick = () => generate().catch(e => document.querySelector('#serial').append(e));
+</script>

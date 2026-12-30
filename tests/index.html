@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <base href="../">
+  <title>RVLab · WebGPU tests</title>
+  <style>body{color:#bfe7d8;background:#11191d;font:15px/1.7 monospace;margin:4vw}pre{white-space:pre-wrap}</style>
+</head>
+<body>
+  <h1>RV32IMA / WebGPU</h1>
+  <pre id="result">Compiling…</pre>
+  <script src="machine.js"></script>
+  <script type="module">
+    import {vectors} from './tests/vectors.mjs';
+    const result = document.querySelector('#result');
+    try {
+      const m = await RV32Machine.create();
+      result.textContent = `GPU: ${m.info.vendor} ${m.info.architecture}\n`;
+      let checks = 0, failed = 0;
+      for (const {name,words,steps,expect} of vectors) {
+        m.reset(new Uint32Array(words));
+        const {cpu} = await m.step(steps);
+        const errors = [];
+        for (const [key,want] of Object.entries(expect)) {
+          const got = cpu[Number(key.slice(1))];
+          checks++;
+          if (got !== want) errors.push(`${key}: ${got.toString(16)} != ${want.toString(16)}`);
+        }
+        if (cpu[51] || cpu[42] !== steps) errors.push(`stop=${cpu[51]}, cycles=${cpu[42]}`);
+        failed += errors.length;
+        result.textContent += `${errors.length ? 'FAIL' : 'PASS'} ${name} ${errors.join(', ')}\n`;
+      }
+      result.textContent += `${vectors.length} cases; ${checks} assertions; ${failed} errors.\n`;
+      m.device.destroy();
+      result.dataset.status = failed ? 'fail' : 'pass';
+    } catch (err) {
+      result.textContent += `\n${err.stack || err}`;
+      result.dataset.status = 'fail';
+    }
+  </script>
+</body>
+</html>
